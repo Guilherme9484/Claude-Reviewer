@@ -263,8 +263,3 @@ Contributions are welcome! Feel free to open issues or submit pull requests.
 MIT License. See [LICENSE](LICENSE) for details.
 
 ---
-
-<p align="center">
-  Built with Claude Code CLI by <a href="https://github.com/ImoveisAAA">ImoveisAAA</a>
-</p>
-#
