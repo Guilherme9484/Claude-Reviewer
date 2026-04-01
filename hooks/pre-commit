@@ -1,0 +1,32 @@
+#!/bin/sh
+
+# Localiza o reviewer via arquivo de config
+if [ -f "$HOME/.claude-reviewer-path" ]; then
+  REVIEWER_DIR="$(cat "$HOME/.claude-reviewer-path" | tr -d '\r\n')"
+else
+  echo "Claude Reviewer: arquivo de config nao encontrado (~/.claude-reviewer-path)"
+  echo "Execute o setup do claude_previw ou crie o arquivo manualmente com o caminho do reviewer."
+  exit 0
+fi
+
+# Localiza node (pode nao estar no PATH em GUIs como Windsurf)
+NODE="$(command -v node 2>/dev/null)"
+if [ -z "$NODE" ]; then
+  for candidate in \
+    "/c/Program Files/nodejs/node" \
+    "/c/Program Files (x86)/nodejs/node" \
+    "$LOCALAPPDATA/Programs/nodejs/node" \
+    "$PROGRAMFILES/nodejs/node"; do
+    if [ -x "$candidate" ]; then
+      NODE="$candidate"
+      break
+    fi
+  done
+fi
+
+if [ -z "$NODE" ]; then
+  echo "Claude Reviewer: node nao encontrado no PATH"
+  exit 0
+fi
+
+exec "$NODE" "$REVIEWER_DIR/dist/claude-review.js"
