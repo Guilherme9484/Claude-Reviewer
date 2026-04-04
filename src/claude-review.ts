@@ -2,6 +2,7 @@ import { execSync, spawnSync } from 'child_process'
 import { readFileSync, existsSync, appendFileSync, mkdirSync, writeFileSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
+import http from 'http'
 import { generateHtmlReport, saveReviewLog, openInBrowser } from './report'
 
 // --- Configuracao ---
@@ -380,7 +381,61 @@ function printReview(result: ReviewResult, changedFiles: string[], contextStats:
   }
 }
 
-// --- 5. Orquestrador principal ---
+// --- 5. Servidor de skip ---
+
+const SKIP_TIMEOUT_MS = 5 * 60 * 1000 // 5 minutos
+
+function startSkipServer(): Promise<{ port: number; waitForSkip: () => Promise<boolean> }> {
+  return new Promise((resolveStart) => {
+    let resolveSkip: (skipped: boolean) => void
+
+    const skipPromise = new Promise<boolean>((res) => { resolveSkip = res })
+
+    const server = http.createServer((req, res) => {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204)
+        res.end()
+        return
+      }
+
+      if (req.method === 'POST' && req.url === '/skip') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, message: 'Commit liberado' }))
+        log('[Skip Server] Commit liberado pelo usuario via browser.')
+        server.close()
+        resolveSkip(true)
+        return
+      }
+
+      res.writeHead(404)
+      res.end()
+    })
+
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address()
+      const port = typeof addr === 'object' && addr ? addr.port : 0
+
+      const timer = setTimeout(() => {
+        log('[Skip Server] Timeout — ninguem clicou. Commit bloqueado.')
+        server.close()
+        resolveSkip(false)
+      }, SKIP_TIMEOUT_MS)
+
+      server.on('close', () => clearTimeout(timer))
+
+      resolveStart({
+        port,
+        waitForSkip: () => skipPromise,
+      })
+    })
+  })
+}
+
+// --- 6. Orquestrador principal ---
 
 async function main() {
   log('\n[Claude Reviewer] iniciando pre-commit...')
@@ -428,15 +483,29 @@ async function main() {
       saveReviewLog(sha, result, repoInfo)
     } catch { /* nao bloqueia */ }
 
-    if (result.problemas.length > 0) {
-      try {
-        const htmlPath = generateHtmlReport(sha, result, repoInfo)
-        openInBrowser(htmlPath)
-        log(`Relatorio: ${htmlPath}`)
-      } catch { /* nao bloqueia */ }
+    if (result.aprovado) {
+      if (result.problemas.length > 0) {
+        try {
+          const htmlPath = generateHtmlReport(sha, result, repoInfo)
+          openInBrowser(htmlPath)
+          log(`Relatorio: ${htmlPath}`)
+        } catch { /* nao bloqueia */ }
+      }
+      process.exit(0)
     }
 
-    process.exit(result.aprovado ? 0 : 1)
+    // Review bloqueado — inicia servidor de skip e aguarda decisao do usuario
+    const { port, waitForSkip } = await startSkipServer()
+    log(`[Skip Server] Aguardando decisao em http://127.0.0.1:${port} (timeout: 5min)`)
+
+    try {
+      const htmlPath = generateHtmlReport(sha, result, repoInfo, port)
+      openInBrowser(htmlPath)
+      log(`Relatorio: ${htmlPath}`)
+    } catch { /* nao bloqueia */ }
+
+    const skipped = await waitForSkip()
+    process.exit(skipped ? 0 : 1)
 
   } catch (err: any) {
     log(`Erro no review: ${err.message}`)

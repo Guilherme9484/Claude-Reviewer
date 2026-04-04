@@ -118,7 +118,7 @@ function generateMarkdown(sha: string, result: ReviewResult, repo: RepoInfo): st
   return md
 }
 
-export function generateHtmlReport(sha: string, result: ReviewResult, repo: RepoInfo): string {
+export function generateHtmlReport(sha: string, result: ReviewResult, repo: RepoInfo, skipPort?: number): string {
   const short = sha.slice(0, 7)
   const timestamp = new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' })
 
@@ -204,6 +204,29 @@ export function generateHtmlReport(sha: string, result: ReviewResult, repo: Repo
       color: #2ecc71;
       border-color: #2ecc71;
     }
+    .skip-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #f39c1222;
+      color: #f39c12;
+      border: 1px solid #f39c1244;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .skip-btn:hover {
+      background: #f39c1233;
+      border-color: #f39c12;
+    }
+    .skip-btn.copied {
+      background: #2ecc7133;
+      color: #2ecc71;
+      border-color: #2ecc71;
+    }
     .meta {
       display: flex;
       gap: 24px;
@@ -236,6 +259,7 @@ export function generateHtmlReport(sha: string, result: ReviewResult, repo: Repo
       border-top: 1px solid #1a1a2e;
       margin-top: 40px;
     }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
@@ -243,10 +267,16 @@ export function generateHtmlReport(sha: string, result: ReviewResult, repo: Repo
     <div class="container">
       <div class="header-row">
         <div class="status-badge">${statusIcon} ${statusText}</div>
-        <button class="copy-btn" onclick="copyMarkdown()" id="copyBtn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-          Copiar Markdown
-        </button>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="copy-btn" onclick="copyMarkdown()" id="copyBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            Copiar Markdown
+          </button>
+          ${skipPort ? `<button class="skip-btn" onclick="skipAndCommit()" id="skipBtn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            Pular e Commitar
+          </button>` : ''}
+        </div>
       </div>
       <div class="meta">
         <span>Repo: <strong>${escapeHtml(repo.owner)}/${escapeHtml(repo.repo)}</strong></span>
@@ -294,6 +324,24 @@ export function generateHtmlReport(sha: string, result: ReviewResult, repo: Repo
           btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copiar Markdown';
         }, 2500);
       });
+    }
+    function skipAndCommit() {
+      var btn = document.getElementById('skipBtn');
+      if (!btn) return;
+      btn.disabled = true;
+      btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 1s linear infinite"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> Commitando...';
+      fetch('http://localhost:${skipPort || 0}/skip', { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          btn.classList.add('copied');
+          btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Commit realizado!';
+        })
+        .catch(function() {
+          btn.disabled = false;
+          btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg> Falhou — timeout expirado';
+          btn.style.color = '#e74c3c';
+          btn.style.borderColor = '#e74c3c44';
+        });
     }
   </script>
 </body>
